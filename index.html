@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Morse Light</title>
+<meta name="description" content="Send Morse code with your phone's flashlight and read it back with the camera.">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Morse Light">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<style>
+:root{--bg:#000;--panel:#1c1c1e;--field:#262628;--ink:#fff;--dim:rgba(255,255,255,.5);
+  --beam:#ffcc33;--sos:#ff3b30;--listen:#34d672;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
+body{font:17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+  display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+button:focus-visible,textarea:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--beam);outline-offset:2px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace}
+
+header{display:flex;align-items:center;gap:10px;padding:10px 16px 10px}
+header h1{margin:0;flex:1;font:700 28px/1 ui-rounded,-apple-system,system-ui,sans-serif}
+.round{width:44px;height:44px;border-radius:50%;background:var(--panel);display:grid;place-items:center}
+.round svg{width:20px;height:20px}
+.round.on{background:var(--listen);color:#000}
+#sos{height:44px;min-width:68px;padding:0 14px;border-radius:22px;background:var(--sos);font:800 15px/1 ui-rounded,system-ui,sans-serif;position:relative}
+#sos.active::after{content:"";position:absolute;inset:0;border-radius:inherit;border:2px solid var(--sos);animation:ring 1.1s ease-out infinite}
+@keyframes ring{from{transform:scale(1);opacity:.9}to{transform:scale(1.4);opacity:0}}
+
+main{flex:1;overflow-y:auto;padding:4px 14px 8px;display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain}
+.empty{margin:auto;text-align:center;color:var(--dim);font-size:15px;max-width:300px;padding:40px 0}
+.empty .glyph{display:flex;gap:10px;justify-content:center;margin-bottom:18px}
+.empty .glyph i{display:block;height:18px;background:var(--beam);border-radius:9px;box-shadow:0 0 18px rgba(255,204,51,.6)}
+.msg{display:flex;flex-direction:column;max-width:80%}
+.msg.sent{align-self:flex-end;align-items:flex-end}
+.msg.recv{align-self:flex-start;align-items:flex-start}
+.bubble{padding:10px 14px;border-radius:18px;background:var(--panel);text-align:left;overflow-wrap:anywhere}
+.sent .bubble{background:var(--beam);color:#000}
+.sos .bubble{background:var(--sos);color:#fff}
+.bubble .t{font-weight:500}
+.bubble .m{font-size:12px;opacity:.55;margin-top:4px}
+.bubble .k{font-size:11px;font-weight:700;opacity:.7;margin-bottom:4px}
+.meta{font-size:11px;color:rgba(255,255,255,.35);margin:3px 6px 0}
+.acts{display:flex;gap:8px;margin-top:6px}
+.acts button{font-size:13px;font-weight:600;padding:8px 12px;border-radius:14px;background:var(--field)}
+.incoming .bubble{background:none;border:1.5px dashed rgba(52,214,114,.6)}
+.incoming .sym{color:var(--listen);font-weight:700}
+.incoming .meta{color:rgba(52,214,114,.8)}
+body.hide-morse .bubble .m{display:none}
+
+.bar{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel)}
+.bar[hidden]{display:none}
+.dot{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.12);flex:none}
+#txBar .dot.on{background:var(--beam);box-shadow:0 0 10px var(--beam)}
+#txBar.sos .dot.on{background:var(--sos);box-shadow:0 0 10px var(--sos)}
+.bar .grow{flex:1;overflow:hidden}
+.bar .label{font-size:12px;font-weight:700;color:var(--beam)}
+#txBar.sos .label{color:var(--sos)}
+#txText{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;color:rgba(255,255,255,.5)}
+#txText b{color:var(--beam)}
+#txBar.sos #txText b{color:var(--sos)}
+.pill{font-size:15px;font-weight:700;padding:10px 18px;border-radius:20px;background:rgba(255,255,255,.15)}
+
+#rxBar .view{position:relative;width:110px;height:110px;border-radius:14px;overflow:hidden;background:#111;flex:none}
+#rxBar video{width:100%;height:100%;object-fit:cover;display:block}
+#rxBar .aim{position:absolute;left:50%;top:50%;width:25%;height:25%;transform:translate(-50%,-50%);border:2px solid rgba(255,255,255,.85);border-radius:4px}
+#rxBar .aim.on{border-color:var(--listen)}
+#rxBar .label{color:var(--listen);display:flex;align-items:center;gap:6px}
+#rxBar .dot{width:10px;height:10px}
+#rxBar .dot.on{background:var(--listen)}
+.meter{height:6px;border-radius:3px;background:rgba(255,255,255,.1);margin:8px 0;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--listen);border-radius:3px}
+.hint{font-size:13px;color:var(--dim)}
+
+footer{display:flex;align-items:flex-end;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+#repeat{width:44px;height:44px;border-radius:50%;background:var(--field);color:rgba(255,255,255,.7);display:grid;place-items:center;flex:none}
+#repeat.on{background:var(--beam);color:#000}
+#repeat svg,#send svg{width:20px;height:20px}
+#draft{flex:1;resize:none;font:16px/1.35 inherit;font-family:inherit;color:#fff;background:var(--field);border:0;border-radius:22px;
+  padding:11px 16px;min-height:44px;max-height:132px;caret-color:var(--beam)}
+#draft::placeholder{color:rgba(255,255,255,.4)}
+#send{width:44px;height:44px;border-radius:50%;background:var(--beam);color:#000;display:grid;place-items:center;flex:none}
+#send:disabled{opacity:.3}
+
+#flash{position:fixed;inset:0;background:#000;z-index:50;display:none}
+#flash.show{display:block}
+#flash.lit{background:#fff}
+#flash button{position:absolute;left:50%;bottom:calc(30px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  padding:12px 28px;border-radius:24px;background:rgba(128,128,128,.35);color:#888;font-weight:700}
+#flash p{position:absolute;top:calc(20px + env(safe-area-inset-top));width:100%;text-align:center;color:#555;font-size:13px;margin:0}
+
+#sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.6);display:none;align-items:flex-end}
+#sheet.show{display:flex}
+#sheet .card{background:#111;width:100%;max-height:88dvh;overflow-y:auto;border-radius:20px 20px 0 0;
+  padding:16px 20px calc(24px + env(safe-area-inset-bottom))}
+#sheet h2{margin:0;font-size:17px;text-align:center}
+#sheet .top{display:flex;align-items:center;margin-bottom:12px}
+#sheet .top h2{flex:1}
+#sheet .top button{color:var(--beam);font-weight:600;padding:10px 4px}
+.group{background:var(--panel);border-radius:12px;padding:14px 16px;margin:14px 0 6px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.row span:last-child{color:var(--dim)}
+.note{font-size:13px;color:var(--dim);margin:0 4px}
+input[type=range]{width:100%;margin-top:12px;accent-color:var(--beam);height:28px}
+select{font:16px inherit;font-family:inherit;color:#fff;background:var(--field);border:0;border-radius:10px;padding:10px 12px;width:100%;margin-top:10px}
+.switch{appearance:none;width:51px;height:31px;border-radius:16px;background:#39393d;position:relative;flex:none;margin:0;cursor:pointer;transition:background .2s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch:checked{background:var(--beam)}
+.switch:checked::after{transform:translateX(20px)}
+.danger{color:var(--sos);font-weight:600;padding:6px 0;width:100%;text-align:left}
+.chart{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px 8px;margin-top:4px}
+.chart div{display:flex;gap:8px;align-items:baseline}
+.chart b{width:16px}
+.chart span{color:var(--dim);font-size:14px}
+
+#toast{position:fixed;left:16px;right:16px;top:calc(64px + env(safe-area-inset-top));z-index:60;background:#2c2c2e;border-radius:14px;
+  padding:12px 16px;font-size:15px;box-shadow:0 8px 30px rgba(0,0,0,.5);display:none}
+#toast.show{display:block}
+@media (prefers-reduced-motion:reduce){#sos.active::after{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Morse</h1>
+  <button class="round" id="camBtn" aria-label="Receive with camera">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+  </button>
+  <button class="round" id="setBtn" aria-label="Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+  </button>
+  <button id="sos" aria-label="Send SOS continuously">SOS</button>
+</header>
+
+<main id="list" aria-live="polite"></main>
+
+<div class="bar" id="txBar" hidden>
+  <div class="dot" id="txDot"></div>
+  <div class="grow"><div class="label" id="txLabel">SENDING</div><div id="txText" class="mono"></div></div>
+  <button class="pill" id="txStop">Stop</button>
+</div>
+
+<div class="bar" id="rxBar" hidden>
+  <div class="view"><video id="video" playsinline muted autoplay></video><div class="aim" id="aim"></div></div>
+  <div class="grow">
+    <div class="label"><span class="dot" id="rxDot"></span><span id="rxStatus">STARTING CAMERA</span></div>
+    <div class="meter"><i id="meter"></i></div>
+    <div class="hint">Aim the box at the other light.</div>
+  </div>
+</div>
+
+<footer>
+  <button id="repeat" aria-label="Repeat off" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>
+  </button>
+  <textarea id="draft" rows="1" placeholder="Message" autocapitalize="characters" enterkeyhint="send" aria-label="Message"></textarea>
+  <button id="send" aria-label="Send" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+  </button>
+</footer>
+
+<div id="flash"><p>Screen flash · turn brightness all the way up</p><button id="flashStop">Stop</button></div>
+
+<div id="sheet" role="dialog" aria-modal="true" aria-label="Settings">
+  <div class="card">
+    <div class="top"><span style="width:44px"></span><h2>Settings</h2><button id="done">Done</button></div>
+    <div class="group">
+      <div class="row"><span>Flash speed</span><span id="wpmLabel"></span></div>
+      <input type="range" id="wpm" min="3" max="15" step="1">
+    </div>
+    <p class="note">5 WPM (the default) is slow enough to read by eye: a dot is about a quarter second, a dash about three quarters. Go down to 3 for beginners. The receiver adjusts to the other sender's speed by itself.</p>
+    <div class="group">
+      <div class="row"><span>Light</span></div>
+      <select id="source">
+        <option value="auto">Flashlight if available, else screen</option>
+        <option value="torch">Flashlight</option>
+        <option value="screen">Screen</option>
+      </select>
+    </div>
+    <p class="note" id="sourceNote">Screen flashing works on every phone. Hold the screen toward the other camera and turn brightness all the way up.</p>
+    <div class="group">
+      <div class="row"><label for="showMorse">Show dots and dashes</label><input type="checkbox" class="switch" id="showMorse"></div>
+    </div>
+    <div class="group"><button class="danger" id="clear">Clear conversation</button></div>
+    <div class="group">
+      <div class="row" style="margin-bottom:10px"><span>Morse code</span></div>
+      <div class="chart mono" id="chart"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- Morse code ----------
+const TABLE = {A:".-",B:"-...",C:"-.-.",D:"-..",E:".",F:"..-.",G:"--.",H:"....",I:"..",J:".---",K:"-.-",L:".-..",M:"--",N:"-.",O:"---",P:".--.",Q:"--.-",R:".-.",S:"...",T:"-",U:"..-",V:"...-",W:".--",X:"-..-",Y:"-.--",Z:"--..",
+  "0":"-----","1":".----","2":"..---","3":"...--","4":"....-","5":".....","6":"-....","7":"--...","8":"---..","9":"----.",
+  ".":".-.-.-",",":"--..--","?":"..--..","'":".----.","!":"-.-.--","/":"-..-.","(":"-.--.",")":"-.--.-","&":".-...",":":"---...",";":"-.-.-.","=":"-...-","+":".-.-.","-":"-....-","_":"..--.-",'"':".-..-.","$":"...-..-","@":".--.-."};
+const REV = {}; for (const k in TABLE) REV[TABLE[k]] = k; REV["...---..."] = "SOS";
+
+function normalize(text) {
+  const t = text.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toUpperCase();
+  let out = "", space = true;
+  for (const c of t) {
+    if (/\s/.test(c)) { if (!space) out += " "; space = true; }
+    else if (TABLE[c]) { out += c; space = false; }
+  }
+  return out.trim();
+}
+const pattern = t => normalize(t).split(" ").map(w => [...w].map(c => TABLE[c]).join(" ")).join("  /  ");
+
+function timeline(n) {
+  const sig = [], chars = [...n];
+  const off = (u, i) => { const l = sig[sig.length - 1]; if (l && !l.on) l.u += u; else sig.push({on: false, u, i}); };
+  chars.forEach((c, i) => {
+    if (c === " ") { off(4, i); return; }
+    [...TABLE[c]].forEach((s, k) => { if (k) off(1, i); sig.push({on: true, u: s === "-" ? 3 : 1, i}); });
+    if (i < chars.length - 1) off(3, i);
+  });
+  return sig;
+}
+function sosTimeline() {
+  return [..."...---..."].flatMap((s, k) => [...(k ? [{on: false, u: 1, i: k / 3 | 0}] : []), {on: true, u: s === "-" ? 3 : 1, i: k / 3 | 0}]);
+}
+
+// ---------- Settings and chat (saved on this phone) ----------
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const settings = Object.assign({wpm: 5, source: "auto", showMorse: true}, load("morse.settings", {}));
+let messages = load("morse.chat", []);
+const unitMs = () => 1200 / settings.wpm;
+
+// ---------- UI helpers ----------
+let toastTimer;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 4200); }
+const time = d => new Date(d).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+let openActions = null;
+
+function renderList() {
+  const list = $("#list");
+  const near = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  let html = messages.map(m => {
+    const cls = m.dir === "sent" ? "sent" : "recv";
+    const kind = m.kind === "sos" ? `<div class="k">SOS · continuous</div>` : m.kind === "repeat" ? `<div class="k">On repeat</div>` : "";
+    const acts = openActions === m.id ? `<div class="acts"><button data-act="again" data-id="${esc(m.id)}">Flash again</button><button data-act="copy" data-id="${esc(m.id)}">Copy</button></div>` : "";
+    return `<div class="msg ${cls} ${m.kind === "sos" ? "sos" : ""}"><button class="bubble" data-id="${esc(m.id)}">${kind}<div class="t">${esc(m.text)}</div><div class="m mono">${esc(pattern(m.text))}</div></button>${acts}<div class="meta">${time(m.date)}</div></div>`;
+  }).join("");
+  if (rx.running && (rx.text || rx.symbols)) {
+    html += `<div class="msg recv incoming"><div class="bubble"><span class="t">${esc(rx.text)}</span><span class="sym mono">${esc(rx.symbols)}</span></div><div class="meta">Receiving…</div></div>`;
+  }
+  if (!html) html = `<div class="empty"><div class="glyph"><i style="width:18px"></i><i style="width:54px"></i></div>Type a message, or tap the keyboard's mic to dictate, then tap send to flash it.<br><br>Tap the camera to read another light's Morse code.</div>`;
+  list.innerHTML = html;
+  if (near) list.scrollTop = list.scrollHeight;
+}
+function addMessage(text, dir, kind = "normal") {
+  messages.push({id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, dir, kind, date: Date.now()});
+  if (messages.length > 500) messages = messages.slice(-500);
+  save("morse.chat", messages);
+  renderList();
+  const list = $("#list"); list.scrollTop = list.scrollHeight;
+}
+
+// ---------- Camera (shared by flashlight and receiver) ----------
+const cam = {
+  stream: null, users: new Set(), pending: null,
+  async acquire(who) {
+    if (!this.stream) {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't use the camera. Open the page in Safari.");
+      this.pending ??= navigator.mediaDevices.getUserMedia({audio: false, video: {
+        facingMode: {ideal: "environment"}, width: {ideal: 640}, height: {ideal: 480}, frameRate: {ideal: 60}}});
+      try { this.stream = await this.pending; } finally { this.pending = null; }
+    }
+    this.users.add(who);
+    return this.stream;
+  },
+  release(who) {
+    this.users.delete(who);
+    if (!this.users.size && this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; }
+  },
+  get track() { return this.stream?.getVideoTracks()[0]; }
+};
+const camError = e => e?.name === "NotAllowedError"
+  ? "Camera access is off. In Safari, tap aA in the address bar › Website Settings › Camera › Allow."
+  : (e?.message || "Couldn't start the camera.");
+
+// ---------- Wake lock: keep the screen on while sending or receiving ----------
+let wake = null;
+async function updateWake() {
+  const want = tx.mode !== "idle" || rx.running;
+  try {
+    if (want && !wake && "wakeLock" in navigator) { wake = await navigator.wakeLock.request("screen"); wake.addEventListener("release", () => wake = null); }
+    else if (!want && wake) { await wake.release(); wake = null; }
+  } catch {}
+}
+
+// ---------- Transmitter ----------
+const tx = {token: 0, mode: "idle", text: "", light: null};
+
+async function getLight() {
+  if (settings.source !== "screen") {
+    try {
+      await cam.acquire("tx");
+      const track = cam.track;
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (settings.source === "torch" || caps.torch) {
+        const set = on => track.applyConstraints({advanced: [{torch: on}]}).catch(() => {});
+        await track.applyConstraints({advanced: [{torch: false}]});
+        return {set, release() { set(false); cam.release("tx"); }};
+      }
+      cam.release("tx");
+      if (!getLight.warned) { getLight.warned = true; toast("This browser can't control the flashlight, so the screen will flash instead."); }
+    } catch (e) {
+      cam.release("tx");
+      if (settings.source === "torch") throw e;
+      if (!getLight.warned) { getLight.warned = true; toast("Flashlight unavailable, so the screen will flash instead."); }
+    }
+  }
+  const f = $("#flash");
+  f.classList.add("show");
+  return {set(on) { f.classList.toggle("lit", on); }, release() { f.classList.remove("show", "lit"); }};
+}
+
+async function startTx(signals, text, loop, mode) {
+  stopTx();
+  const my = ++tx.token;
+  let light;
+  try { light = await getLight(); } catch (e) { toast(camError(e)); return; }
+  if (my !== tx.token) { light.release(); return; }
+  Object.assign(tx, {mode, text, light});
+  renderTx(-1, false);
+  updateWake();
+  const unit = unitMs();
+  const seq = loop ? [...signals, {on: false, u: Math.max(16, Math.ceil(2600 / unit)), i: -1}] : signals;
+  let i = 0, deadline = performance.now() + 120;
+  const step = () => {
+    if (my !== tx.token) return;
+    if (i >= seq.length) { if (loop) i = 0; else { stopTx(); return; } }
+    const s = seq[i++];
+    light.set(s.on);
+    renderTx(s.i, s.on);
+    deadline += s.u * unit;
+    setTimeout(step, Math.max(0, deadline - performance.now()));
+  };
+  setTimeout(step, Math.max(0, deadline - performance.now()));
+}
+function stopTx() {
+  tx.token++;
+  if (tx.light) { tx.light.set(false); tx.light.release(); tx.light = null; }
+  tx.mode = "idle";
+  $("#txBar").hidden = true;
+  $("#sos").classList.remove("active");
+  $("#sos").textContent = "SOS";
+  updateWake();
+}
+function renderTx(index, on) {
+  const bar = $("#txBar");
+  bar.hidden = false;
+  bar.classList.toggle("sos", tx.mode === "sos");
+  $("#txLabel").textContent = tx.mode === "sos" ? "SENDING SOS · CONTINUOUS" : tx.mode === "repeat" ? "SENDING ON REPEAT" : "SENDING";
+  $("#txDot").classList.toggle("on", on);
+  const chars = [...tx.text];
+  const start = Math.max(0, Math.min(index, chars.length) - 14);
+  $("#txText").innerHTML = chars.slice(start).map((c, k) => k + start === index ? `<b>${esc(c)}</b>` : esc(c)).join("");
+  $("#sos").classList.toggle("active", tx.mode === "sos");
+  $("#sos").textContent = tx.mode === "sos" ? "STOP" : "SOS";
+}
+
+function send(text, repeat) {
+  const n = normalize(text);
+  if (!n) return;
+  addMessage(n, "sent", repeat ? "repeat" : "normal");
+  startTx(timeline(n), n, repeat, repeat ? "repeat" : "once");
+}
+
+// ---------- Decoder (same method as the iPhone app) ----------
+class Decoder {
+  constructor(unit) { Object.assign(this, {unit, isOn: false, hasSignal: false, text: "", symbols: "", level: 0,
+    minContrast: 30, low: NaN, high: NaN, last: NaN, raw: false, pending: null, pendingSince: 0, lastT: 0, el: []}); }
+  process(level, t) {
+    const dt = isNaN(this.last) ? 0 : Math.max(0, Math.min(t - this.last, 0.5)); this.last = t;
+    if (isNaN(this.low)) this.low = this.high = level;
+    const r = 1 - Math.exp(-dt / 3);
+    if (level > this.high) this.high = level; else this.high -= (this.high - level) * r;
+    if (level < this.low) this.low = level; else this.low += (level - this.low) * r;
+    const c = this.high - this.low;
+    this.hasSignal = c >= this.minContrast;
+    this.level = Math.min(Math.max((level - this.low) / Math.max(c, this.minContrast * 1.5), 0), 1);
+    this.raw = this.raw ? this.level > 0.4 : this.level > 0.6;
+    let changed = false;
+    if (this.raw !== this.isOn) {
+      if (this.pending !== this.raw) { this.pending = this.raw; this.pendingSince = t; }
+      if (t - this.pendingSince >= 0.012) {
+        const d = this.pendingSince - this.lastT; this.lastT = this.pendingSince;
+        this.isOn = this.raw; this.pending = null;
+        if (this.isOn) { if (this.el.length) this.el.push(d); } else this.el.push(d);
+        changed = true;
+      }
+    } else this.pending = null;
+    if (!this.el.length) return changed ? "updated" : null;
+    const gap = this.isOn ? null : (this.pending === true ? this.pendingSince : t) - this.lastT;
+    const dec = Decoder.decode(this.el, gap, this.unit);
+    if (gap !== null && gap > Math.max(10 * dec.unit, 2.0)) {
+      this.unit = dec.unit; this.el = []; this.text = ""; this.symbols = "";
+      const msg = dec.text.trim();
+      return msg ? {finished: msg} : "updated";
+    }
+    if (dec.text !== this.text || dec.symbols !== this.symbols) { this.text = dec.text; this.symbols = dec.symbols; changed = true; }
+    return changed ? "updated" : null;
+  }
+  flush() {
+    const msg = this.el.length ? Decoder.decode(this.el, Infinity, this.unit).text.trim() : "";
+    this.el = []; this.text = ""; this.symbols = ""; this.isOn = false; this.pending = null;
+    return msg;
+  }
+  static decode(el, trailing, fallback) {
+    const marks = el.filter((_, i) => i % 2 === 0), gaps = el.filter((_, i) => i % 2 === 1);
+    const u = Decoder.estimate(marks, gaps, fallback);
+    let text = "", sym = "";
+    const end = g => {
+      if (g <= 2 * u) return;
+      if (sym) { text += REV[sym] ?? "�"; sym = ""; }
+      if (g > 5 * u && text && !text.endsWith(" ")) text += " ";
+    };
+    el.forEach((d, i) => { if (i % 2 === 0) sym += d > 2 * u ? "-" : "."; else end(d); });
+    if (trailing !== null) end(trailing);
+    return {text, symbols: sym, unit: u};
+  }
+  static estimate(marks, gaps, fallback) {
+    if (!marks.length) return fallback;
+    const s = [...marks].sort((a, b) => a - b);
+    let best = 1, split = 0;
+    for (let i = 1; i < s.length; i++) { const r = s[i] / Math.max(s[i - 1], 0.001); if (r > best) { best = r; split = i; } }
+    let est;
+    if (best >= 1.8) {
+      const sum = a => a.reduce((x, y) => x + y, 0);
+      est = (sum(s.slice(0, split)) + sum(s.slice(split)) / 3) / s.length;
+    } else {
+      const med = s[s.length >> 1], cands = [med, med / 3];
+      const ug = gaps.filter(g => g > 0.01);
+      const pick = f => f(cands[0]) <= f(cands[1]) ? cands[0] : cands[1];
+      est = ug.length
+        ? pick(u => ug.reduce((a, g) => a + Math.min(...[1, 3, 7].map(k => Math.abs(Math.log(g / u / k)))), 0))
+        : pick(u => Math.abs(Math.log(u / fallback)));
+    }
+    return Math.min(Math.max(est, 0.03), 0.6);
+  }
+}
+
+// ---------- Receiver ----------
+const rx = {running: false, dec: null, text: "", symbols: "", canvas: document.createElement("canvas"), lastUI: 0};
+rx.canvas.width = rx.canvas.height = 48;
+const rctx = rx.canvas.getContext("2d", {willReadFrequently: true});
+const hist = new Uint32Array(256);
+
+function brightSpot(video) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return null;
+  const side = Math.min(vw, vh) * 0.25;
+  rctx.drawImage(video, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, 48, 48);
+  const d = rctx.getImageData(0, 0, 48, 48).data;
+  hist.fill(0);
+  for (let p = 0; p < d.length; p += 4) hist[(d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8]++;
+  const target = Math.max(1, Math.round(48 * 48 * 0.03));
+  let taken = 0, sum = 0;
+  for (let v = 255; v >= 0 && taken < target; v--) { const n = Math.min(hist[v], target - taken); taken += n; sum += n * v; }
+  return sum / taken;
+}
+
+async function startRx() {
+  const video = $("#video");
+  $("#rxBar").hidden = false; $("#camBtn").classList.add("on"); $("#rxStatus").textContent = "STARTING CAMERA";
+  try {
+    const stream = await cam.acquire("rx");
+    video.srcObject = stream;
+    await video.play();
+  } catch (e) { stopRx(); toast(camError(e)); return; }
+  rx.running = true; rx.dec = new Decoder(unitMs() / 1000);
+  updateWake();
+  const onFrame = now => {
+    if (!rx.running) return;
+    const level = brightSpot(video);
+    if (level !== null) {
+      const ev = rx.dec.process(level, now / 1000);
+      if (ev && ev.finished) { rx.text = rx.symbols = ""; addMessage(ev.finished, "recv"); }
+      if (ev || now - rx.lastUI > 60) { rx.lastUI = now; renderRx(ev === "updated"); }
+    }
+    schedule();
+  };
+  const schedule = () => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(onFrame) : requestAnimationFrame(onFrame);
+  schedule();
+}
+function stopRx() {
+  if (rx.running) {
+    const left = rx.dec.flush();
+    rx.running = false;
+    if (left) addMessage(left, "recv");
+  }
+  rx.text = rx.symbols = "";
+  $("#video").srcObject = null;
+  cam.release("rx");
+  $("#rxBar").hidden = true; $("#camBtn").classList.remove("on");
+  renderList(); updateWake();
+}
+function renderRx(textChanged) {
+  const d = rx.dec;
+  $("#rxStatus").textContent = d.hasSignal ? `LISTENING · ~${Math.round(1.2 / d.unit)} WPM` : "LOOKING FOR LIGHT";
+  $("#meter").style.width = (d.hasSignal ? d.level * 100 : 0) + "%";
+  $("#rxDot").classList.toggle("on", d.isOn);
+  $("#aim").classList.toggle("on", d.isOn);
+  if (textChanged || d.text !== rx.text || d.symbols !== rx.symbols) { rx.text = d.text; rx.symbols = d.symbols; renderList(); }
+}
+
+// ---------- Settings sheet ----------
+function applySettings() {
+  save("morse.settings", settings);
+  $("#wpm").value = settings.wpm; $("#wpmLabel").textContent = settings.wpm + " WPM";
+  $("#source").value = settings.source; $("#showMorse").checked = settings.showMorse;
+  document.body.classList.toggle("hide-morse", !settings.showMorse);
+}
+$("#chart").innerHTML = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,?/@"].map(c => `<div><b>${esc(c)}</b><span>${TABLE[c]}</span></div>`).join("");
+$("#setBtn").onclick = () => $("#sheet").classList.add("show");
+$("#done").onclick = () => $("#sheet").classList.remove("show");
+$("#sheet").onclick = e => { if (e.target.id === "sheet") $("#sheet").classList.remove("show"); };
+$("#wpm").oninput = e => { settings.wpm = +e.target.value; applySettings(); };
+$("#source").onchange = e => { settings.source = e.target.value; getLight.warned = false; applySettings(); };
+$("#showMorse").onchange = e => { settings.showMorse = e.target.checked; applySettings(); };
+let clearArmed = false;
+$("#clear").onclick = e => {
+  if (!clearArmed) { clearArmed = true; e.target.textContent = "Tap again to clear all messages"; setTimeout(() => { clearArmed = false; e.target.textContent = "Clear conversation"; }, 3000); return; }
+  clearArmed = false; e.target.textContent = "Clear conversation"; messages = []; save("morse.chat", messages); renderList();
+};
+
+// ---------- Main controls ----------
+const draft = $("#draft");
+let repeat = false;
+const updateSend = () => {
+  $("#send").disabled = !normalize(draft.value);
+  draft.style.height = "auto"; draft.style.height = Math.min(draft.scrollHeight, 132) + "px";
+};
+draft.addEventListener("input", updateSend);
+draft.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendDraft(); } });
+function sendDraft() { const t = draft.value; if (!normalize(t)) return; draft.value = ""; updateSend(); send(t, repeat); }
+$("#send").onclick = sendDraft;
+$("#repeat").onclick = () => {
+  repeat = !repeat;
+  $("#repeat").classList.toggle("on", repeat);
+  $("#repeat").setAttribute("aria-pressed", repeat);
+  $("#repeat").setAttribute("aria-label", repeat ? "Repeat on" : "Repeat off");
+  draft.placeholder = repeat ? "Message to repeat" : "Message";
+};
+$("#sos").onclick = () => {
+  if (tx.mode === "sos") { stopTx(); return; }
+  addMessage("SOS", "sent", "sos");
+  startTx(sosTimeline(), "SOS", true, "sos");
+};
+$("#txStop").onclick = stopTx;
+$("#flashStop").onclick = stopTx;
+$("#camBtn").onclick = () => rx.running || !$("#rxBar").hidden ? stopRx() : startRx();
+$("#list").onclick = e => {
+  const act = e.target.closest("[data-act]");
+  if (act) {
+    const m = messages.find(x => x.id === act.dataset.id);
+    if (m && act.dataset.act === "again") send(m.text, false);
+    if (m && act.dataset.act === "copy") navigator.clipboard?.writeText(m.text).then(() => toast("Copied"), () => toast("Couldn't copy"));
+    openActions = null; renderList(); return;
+  }
+  const b = e.target.closest(".bubble[data-id]");
+  openActions = b && openActions !== b.dataset.id ? b.dataset.id : null;
+  renderList();
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { stopTx(); if (rx.running) stopRx(); }
+  else updateWake();
+});
+
+applySettings();
+renderList();
+window.__morse = {normalize, timeline, Decoder, tx, rx};
+}
+</script>
+</body>
+</html>
