@@ -150,7 +150,7 @@ select{font:16px inherit;font-family:inherit;color:#fff;background:var(--field);
   <div class="grow">
     <div class="label"><span class="dot" id="rxDot"></span><span id="rxStatus">STARTING CAMERA</span></div>
     <div class="meter"><i id="meter"></i></div>
-    <div class="hint">Aim the box at the other light.</div>
+    <div class="hint">Aim the box at the other light. Wait a second or two after the camera starts.</div>
   </div>
 </div>
 
@@ -381,32 +381,44 @@ function send(text, repeat) {
   startTx(timeline(n), n, repeat, repeat ? "repeat" : "once");
 }
 
-// ---------- Decoder (same method as the iPhone app) ----------
+// ---------- Decoder ----------
+// Watches for sudden jumps in brightness rather than an absolute level, so the camera's
+// automatic exposure (which slowly brightens or dims the picture) doesn't confuse it.
 class Decoder {
   constructor(unit) { Object.assign(this, {unit, isOn: false, hasSignal: false, text: "", symbols: "", level: 0,
-    minContrast: 30, low: NaN, high: NaN, last: NaN, raw: false, pending: null, pendingSince: 0, lastT: 0, el: []}); }
+    minContrast: 30, low: NaN, high: NaN, last: NaN, lastT: 0, el: [], hist: [], t0: null}); }
+  edge(on, base, cur) {
+    const mid = (base + cur) / 2;
+    let te = this.hist[this.hist.length - 1][0];
+    for (const [tt, v] of this.hist) if ((v >= mid) === on) { te = tt; break; }
+    const d = te - this.lastT; this.lastT = te; this.isOn = on;
+    if (on) { if (this.el.length) this.el.push(d); } else this.el.push(d);
+  }
   process(level, t) {
+    if (this.t0 === null) this.t0 = t;
     const dt = isNaN(this.last) ? 0 : Math.max(0, Math.min(t - this.last, 0.5)); this.last = t;
     if (isNaN(this.low)) this.low = this.high = level;
+    if (t - this.t0 < 1.5) {   // camera exposure is still settling: just watch
+      this.hist = [[t, level]]; this.isOn = false; this.lastT = t;
+      this.high = Math.max(this.high, level); this.low = Math.min(this.low, level);
+      return null;
+    }
     const r = 1 - Math.exp(-dt / 3);
     if (level > this.high) this.high = level; else this.high -= (this.high - level) * r;
     if (level < this.low) this.low = level; else this.low += (level - this.low) * r;
     const c = this.high - this.low;
     this.hasSignal = c >= this.minContrast;
     this.level = Math.min(Math.max((level - this.low) / Math.max(c, this.minContrast * 1.5), 0), 1);
-    this.raw = this.raw ? this.level > 0.4 : this.level > 0.6;
+    this.hist.push([t, level]);
+    while (this.hist.length && t - this.hist[0][0] > 0.12) this.hist.shift();
+    let lo = Infinity, hi = -Infinity;
+    for (const [, v] of this.hist) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    const thr = Math.max(this.minContrast, 0.35 * c);
     let changed = false;
-    if (this.raw !== this.isOn) {
-      if (this.pending !== this.raw) { this.pending = this.raw; this.pendingSince = t; }
-      if (t - this.pendingSince >= 0.012) {
-        const d = this.pendingSince - this.lastT; this.lastT = this.pendingSince;
-        this.isOn = this.raw; this.pending = null;
-        if (this.isOn) { if (this.el.length) this.el.push(d); } else this.el.push(d);
-        changed = true;
-      }
-    } else this.pending = null;
+    if (!this.isOn && level - lo >= thr) { this.edge(true, lo, level); changed = true; }
+    else if (this.isOn && hi - level >= thr) { this.edge(false, hi, level); changed = true; }
     if (!this.el.length) return changed ? "updated" : null;
-    const gap = this.isOn ? null : (this.pending === true ? this.pendingSince : t) - this.lastT;
+    const gap = this.isOn ? null : t - this.lastT;
     const dec = Decoder.decode(this.el, gap, this.unit);
     if (gap !== null && gap > Math.max(10 * dec.unit, 2.0)) {
       this.unit = dec.unit; this.el = []; this.text = ""; this.symbols = "";
@@ -418,7 +430,7 @@ class Decoder {
   }
   flush() {
     const msg = this.el.length ? Decoder.decode(this.el, Infinity, this.unit).text.trim() : "";
-    this.el = []; this.text = ""; this.symbols = ""; this.isOn = false; this.pending = null;
+    this.el = []; this.text = ""; this.symbols = ""; this.isOn = false;
     return msg;
   }
   static decode(el, trailing, fallback) {
